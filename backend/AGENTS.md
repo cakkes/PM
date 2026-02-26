@@ -1,1 +1,2 @@
-This file should be updated with a description of the Backend
+FastAPI backend serving a static HTML placeholder at `/` and JSON endpoints under `/api`.
+Core entrypoint: `backend/main.py`.

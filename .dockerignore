@@ -1,0 +1,10 @@
+.git
+.gitignore
+.env
+frontend/node_modules
+frontend/.next
+frontend/test-results
+frontend/playwright-report
+backend/__pycache__
+**/__pycache__
+*.pyc
