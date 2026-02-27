@@ -129,6 +129,9 @@ celerybeat.pid
 # Environments
 .env
 .venv
+
+# SQLite database (created at runtime)
+backend/data/
 env/
 venv/
 ENV/

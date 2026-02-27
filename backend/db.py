@@ -522,15 +522,11 @@ def get_board_payload(
     db_path: str, username: str = DEFAULT_USERNAME, board_id: str | None = None
 ) -> dict:
     with _connect(db_path) as conn:
-        _init_db(conn)
-        _seed_default_user_board(conn)
         return _read_payload(conn, username, board_id=board_id)
 
 
 def list_board_summaries(db_path: str, username: str = DEFAULT_USERNAME) -> list[dict]:
     with _connect(db_path) as conn:
-        _init_db(conn)
-        _seed_default_user_board(conn)
         user = _read_user(conn, username)
         rows = conn.execute(
             """
@@ -581,8 +577,6 @@ def update_board_payload(
     db_path: str, payload: dict, username: str = DEFAULT_USERNAME
 ) -> dict:
     with _connect(db_path) as conn:
-        _init_db(conn)
-        _seed_default_user_board(conn)
         user = _read_user(conn, username)
         target_board_id = _validate_payload_shape(payload, user["id"], user["username"])
 

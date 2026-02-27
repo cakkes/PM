@@ -86,54 +86,54 @@ export type BoardContext = {
 
 export const initialData: BoardData = {
   columns: [
-    { id: "col-backlog", title: "Backlog", cardIds: ["card-1", "card-2"] },
-    { id: "col-discovery", title: "Discovery", cardIds: ["card-3"] },
+    { id: "col_backlog", title: "Backlog", cardIds: ["card_1", "card_2"] },
+    { id: "col_discovery", title: "Discovery", cardIds: ["card_3"] },
     {
-      id: "col-progress",
+      id: "col_progress",
       title: "In Progress",
-      cardIds: ["card-4", "card-5"],
+      cardIds: ["card_4", "card_5"],
     },
-    { id: "col-review", title: "Review", cardIds: ["card-6"] },
-    { id: "col-done", title: "Done", cardIds: ["card-7", "card-8"] },
+    { id: "col_review", title: "Review", cardIds: ["card_6"] },
+    { id: "col_done", title: "Done", cardIds: ["card_7", "card_8"] },
   ],
   cards: {
-    "card-1": {
-      id: "card-1",
+    card_1: {
+      id: "card_1",
       title: "Align roadmap themes",
       details: "Draft quarterly themes with impact statements and metrics.",
     },
-    "card-2": {
-      id: "card-2",
+    card_2: {
+      id: "card_2",
       title: "Gather customer signals",
       details: "Review support tags, sales notes, and churn feedback.",
     },
-    "card-3": {
-      id: "card-3",
+    card_3: {
+      id: "card_3",
       title: "Prototype analytics view",
       details: "Sketch initial dashboard layout and key drill-downs.",
     },
-    "card-4": {
-      id: "card-4",
+    card_4: {
+      id: "card_4",
       title: "Refine status language",
       details: "Standardize column labels and tone across the board.",
     },
-    "card-5": {
-      id: "card-5",
+    card_5: {
+      id: "card_5",
       title: "Design card layout",
       details: "Add hierarchy and spacing for scanning dense lists.",
     },
-    "card-6": {
-      id: "card-6",
+    card_6: {
+      id: "card_6",
       title: "QA micro-interactions",
       details: "Verify hover, focus, and loading states.",
     },
-    "card-7": {
-      id: "card-7",
+    card_7: {
+      id: "card_7",
       title: "Ship marketing page",
       details: "Final copy approved and asset pack delivered.",
     },
-    "card-8": {
-      id: "card-8",
+    card_8: {
+      id: "card_8",
       title: "Close onboarding sprint",
       details: "Document release notes and share internally.",
     },

@@ -60,7 +60,7 @@ describe("KanbanBoard", () => {
     render(<KanbanBoard />);
     await screen.findByRole("alert");
 
-    const card = screen.getByTestId("card-card-1");
+    const card = screen.getByTestId("card-card_1");
     await userEvent.click(within(card).getByRole("button", { name: /edit align roadmap themes/i }));
 
     const titleInput = within(card).getByLabelText(/edit title for align roadmap themes/i);

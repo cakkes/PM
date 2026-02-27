@@ -1,3 +1,4 @@
+import asyncio
 import socket
 from dataclasses import dataclass, asdict, field
 
@@ -118,15 +119,17 @@ class ChatReadinessChecker:
         )
         checks.extend([openrouter_key, anthropic_key])
 
-        system_dns = self._check_system_dns()
+        system_dns = await self._check_system_dns()
         checks.append(system_dns)
 
         # Run DoH checks regardless so we always report fallback status.
         doh_checks = await self._check_dns_over_https()
         checks.extend(doh_checks)
 
-        openrouter_reachability = await self._check_openrouter_reachability()
-        anthropic_reachability = await self._check_anthropic_reachability()
+        openrouter_reachability, anthropic_reachability = await asyncio.gather(
+            self._check_openrouter_reachability(),
+            self._check_anthropic_reachability(),
+        )
         checks.extend([openrouter_reachability, anthropic_reachability])
 
         dns_ready = system_dns.ok or any(check.ok for check in doh_checks)
@@ -150,9 +153,13 @@ class ChatReadinessChecker:
             detail=f"{env_name} is missing.",
         )
 
-    def _check_system_dns(self) -> ReadinessCheck:
+    async def _check_system_dns(self) -> ReadinessCheck:
+        loop = asyncio.get_running_loop()
         try:
-            infos = socket.getaddrinfo(self._host, 443, type=socket.SOCK_STREAM)
+            infos = await loop.run_in_executor(
+                None,
+                lambda: socket.getaddrinfo(self._host, 443, type=socket.SOCK_STREAM),
+            )
             addresses = sorted({item[4][0] for item in infos if item and item[4]})
             if not addresses:
                 return ReadinessCheck(

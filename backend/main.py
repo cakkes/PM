@@ -98,10 +98,6 @@ def create_app(db_path: str | None = None) -> FastAPI:
     async def health() -> dict:
         return {"status": "ok"}
 
-    @app.get("/api/example")
-    async def example() -> dict:
-        return {"message": "hello from api"}
-
     @app.get("/api/board")
     async def get_board(board_id: str | None = Query(default=None)) -> dict:
         try:

@@ -2,6 +2,7 @@ from pathlib import Path
 
 import pytest
 
+from backend.db import initialize_database
 from backend.main import create_app
 
 
@@ -13,14 +14,16 @@ def anyio_backend() -> str:
 @pytest.fixture
 def app(tmp_path: Path):
     db_path = tmp_path / "pm-test.db"
+    initialize_database(str(db_path))
     return create_app(db_path=str(db_path))
 
 
 class _AlwaysReadyReport:
-    chat_ready = True
-    status = "chat ready"
-    checks = []
-    alternative_methods = []
+    def __init__(self) -> None:
+        self.chat_ready = True
+        self.status = "chat ready"
+        self.checks: list = []
+        self.alternative_methods: list[str] = []
 
     def to_dict(self) -> dict:
         return {

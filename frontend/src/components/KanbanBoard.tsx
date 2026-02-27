@@ -1,6 +1,6 @@
 "use client";
 
-import { ChangeEvent, useEffect, useMemo, useState } from "react";
+import { ChangeEvent, useEffect, useMemo, useRef, useState } from "react";
 import {
   DndContext,
   DragOverlay,
@@ -41,6 +41,8 @@ export const KanbanBoard = ({ onLogout }: KanbanBoardProps) => {
   const [selectedBoardId, setSelectedBoardId] = useState<string | null>(null);
   const [isApiConnected, setIsApiConnected] = useState(false);
   const [syncError, setSyncError] = useState("");
+
+  const saveAbortControllerRef = useRef<AbortController | null>(null);
 
   const sensors = useSensors(
     useSensor(PointerSensor, {
@@ -108,6 +110,10 @@ export const KanbanBoard = ({ onLogout }: KanbanBoardProps) => {
       return;
     }
 
+    saveAbortControllerRef.current?.abort();
+    const controller = new AbortController();
+    saveAbortControllerRef.current = controller;
+
     try {
       const payload = boardPayloadFromData(next, boardContext);
       const response = await fetch("/api/board", {
@@ -116,17 +122,21 @@ export const KanbanBoard = ({ onLogout }: KanbanBoardProps) => {
           "Content-Type": "application/json",
         },
         body: JSON.stringify(payload),
+        signal: controller.signal,
       });
+      if (controller.signal.aborted) return;
       if (!response.ok) {
         throw new Error(`Unexpected status ${response.status}`);
       }
       const saved = (await response.json()) as ApiBoardPayload;
+      if (controller.signal.aborted) return;
       setBoard(boardDataFromPayload(saved));
       setBoardContext(boardContextFromPayload(saved));
       setSelectedBoardId(saved.board.id);
       upsertBoardSummary(saved.board.id, saved.board.title);
       setSyncError("");
     } catch {
+      if (controller.signal.aborted) return;
       setBoard(previous);
       setSyncError("Unable to save board changes. Restored previous state.");
     }
@@ -157,11 +167,10 @@ export const KanbanBoard = ({ onLogout }: KanbanBoardProps) => {
   };
 
   const applyOptimisticUpdate = (update: (current: BoardData) => BoardData) => {
-    setBoard((current) => {
-      const next = update(current);
-      void persistBoard(next, current);
-      return next;
-    });
+    const previous = board;
+    const next = update(previous);
+    setBoard(next);
+    void persistBoard(next, previous);
   };
 
   const handleDragStart = (event: DragStartEvent) => {
