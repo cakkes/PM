@@ -1,68 +1,96 @@
- 1. Verify base tools
+## Step-by-step: full test and validation guide
+
+  1. Verify prerequisites
 
   python3 --version
   node -v
   npm -v
   docker --version
 
-  Expected: Python 3.12+, Node 20+, npm 10+, Docker installed.
+  2. Start the app with Docker
 
-  2. Ensure Docker daemon is running
-
-  sudo systemctl enable --now docker
-  systemctl is-active docker
-  docker info
-
-  Expected: active and docker info succeeds.
-
-  3. Ensure your user can use Docker without sudo
-
-  groups | tr ' ' '\n' | rg '^docker$' || sudo usermod -aG docker "$USER"
-  newgrp docker
-  docker info
-
-  If still failing, log out/in once and retry.
-
-  4. Fix DNS/network for npm (this is the root cause of npm failures)
-
-  getent hosts registry.npmjs.org
-  npm ping --registry=https://registry.npmjs.org
-
-  If this fails with EAI_AGAIN, fix DNS first (network/VPN/firewall/proxy). Do
-  not continue until these succeed.
-
-  5. Clean corrupted frontend install
-
-  rm -rf frontend/node_modules
-  mkdir -p ~/.npm/_logs
-  npm cache clean --force
-  npm --prefix frontend ci
-
-  Then verify:
-
-  test -x frontend/node_modules/.bin/vitest && echo OK || echo BROKEN
-
-  6. Install backend deps in venv (if needed)
-
-  python3 -m venv .venv
-  .venv/bin/pip install -r backend/requirements-dev.txt
-
-  7. Run tests in order
-
-  .venv/bin/pytest -q backend/tests
-  npm --prefix frontend run test:unit
-  npm --prefix frontend run test:e2e
-
-  8. Start full app the intended way (Docker)
-
+  cd /home/jra/project2/pm
   ./scripts/start-linux.sh
 
-  Then check:
+  Expected: container starts and binds to :8000.
 
-  curl http://localhost:8000/api/health
+  3. Basic API smoke checks
 
-  Open http://localhost:8000.
+  curl -sS http://127.0.0.1:8000/api/health
+  curl -sS http://127.0.0.1:8000/api/board | head
 
-  9. Stop app
+  Expected:
+
+  - health returns {"status":"ok"}
+  - board returns schema payload with schema_version, user, board.
+
+  4. Run backend automated tests
+
+  .venv/bin/pytest -q backend/tests
+
+  Expected: all pass, with 1 optional skip for live OpenRouter integration
+  unless enabled.
+
+  5. Run frontend unit + lint
+
+  npm --prefix frontend run test:unit
+  npm --prefix frontend run lint
+
+  Expected: all tests pass, no lint errors.
+
+  6. Run Playwright E2E
+
+  - If local dev ports are allowed:
+
+  npm --prefix frontend run test:e2e
+
+  - If port binding is restricted, run against Docker app:
+
+  PLAYWRIGHT_BASE_URL=http://127.0.0.1:8000 npm --prefix frontend run
+  test:e2e
+
+  7. Manual UI validation in browser (http://127.0.0.1:8000)
+
+  - Login with user / password.
+  - Verify invalid creds show error.
+  - Rename a column and blur field.
+  - Add a card.
+  - Edit an existing card (title/details).
+  - Drag card to another column.
+  - Delete a card.
+  - Refresh page and confirm board state persisted.
+
+  8. Validate AI connectivity (.env must contain OPENROUTER_API_KEY)
+
+  curl -sS -X POST http://127.0.0.1:8000/api/ai/test \
+    -H 'content-type: application/json' \
+    -d '{"prompt":"2+2"}'
+
+  Expected: JSON with non-empty response and model.
+
+  9. Validate AI structured update path
+
+  curl -sS -X POST http://127.0.0.1:8000/api/ai/chat \
+    -H 'content-type: application/json' \
+    -d '{
+      "message": "Rename Backlog to Ideas and move one card to Done.",
+      "history": [{"role":"user","content":"Please keep it concise."}]
+    }'
+
+  Expected:
+
+  - assistant_message returned
+  - board_updated boolean
+  - board object returned
+  - If board_updated=true, UI should reflect it after reload (or
+    immediately via chat flow).
+
+  10. Optional: run live OpenRouter integration test
+
+  set -a; source .env; set +a
+  RUN_OPENROUTER_INTEGRATION=1 .venv/bin/pytest -q backend/tests/
+  test_ai.py -k live
+
+  11. Stop app
 
   ./scripts/stop-linux.sh

@@ -25,7 +25,7 @@ test("adds a card to a column", async ({ page }) => {
 
 test("edits a card", async ({ page }) => {
   await login(page);
-  const card = page.getByTestId("card-card-1");
+  const card = page.getByTestId("card-card_1");
   await card.getByRole("button", { name: /edit align roadmap themes/i }).click();
   await card.getByLabel(/edit title for align roadmap themes/i).fill("Playwright edited title");
   await card.getByLabel(/edit details for align roadmap themes/i).fill("Playwright edited details");
@@ -36,8 +36,8 @@ test("edits a card", async ({ page }) => {
 
 test("moves a card between columns", async ({ page }) => {
   await login(page);
-  const card = page.getByTestId("card-card-1");
-  const targetColumn = page.getByTestId("column-col-review");
+  const card = page.getByTestId("card-card_1");
+  const targetColumn = page.getByTestId("column-col_review");
   const cardBox = await card.boundingBox();
   const columnBox = await targetColumn.boundingBox();
   if (!cardBox || !columnBox) {
@@ -55,7 +55,7 @@ test("moves a card between columns", async ({ page }) => {
     { steps: 12 }
   );
   await page.mouse.up();
-  await expect(targetColumn.getByTestId("card-card-1")).toBeVisible();
+  await expect(targetColumn.getByTestId("card-card_1")).toBeVisible();
 });
 
 test("rejects invalid credentials", async ({ page }) => {
