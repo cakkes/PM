@@ -55,4 +55,24 @@ describe("KanbanBoard", () => {
 
     expect(within(column).queryByText("New card")).not.toBeInTheDocument();
   });
+
+  it("edits an existing card", async () => {
+    render(<KanbanBoard />);
+    await screen.findByRole("alert");
+
+    const card = screen.getByTestId("card-card-1");
+    await userEvent.click(within(card).getByRole("button", { name: /edit align roadmap themes/i }));
+
+    const titleInput = within(card).getByLabelText(/edit title for align roadmap themes/i);
+    await userEvent.clear(titleInput);
+    await userEvent.type(titleInput, "Edited title");
+
+    const detailsInput = within(card).getByLabelText(/edit details for align roadmap themes/i);
+    await userEvent.clear(detailsInput);
+    await userEvent.type(detailsInput, "Edited details");
+
+    await userEvent.click(within(card).getByRole("button", { name: "Save" }));
+    expect(await screen.findByText("Edited title")).toBeInTheDocument();
+    expect(await screen.findByText("Edited details")).toBeInTheDocument();
+  });
 });

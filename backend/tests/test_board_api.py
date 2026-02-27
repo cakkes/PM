@@ -3,6 +3,20 @@ import pytest
 
 
 @pytest.mark.anyio
+async def test_get_boards_returns_list(app) -> None:
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app),
+        base_url="http://testserver",
+    ) as client:
+        response = await client.get("/api/boards")
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["boards"]
+    assert payload["boards"][0]["id"] == "board_user_1"
+
+
+@pytest.mark.anyio
 async def test_get_board_returns_schema_shape(app) -> None:
     async with httpx.AsyncClient(
         transport=httpx.ASGITransport(app=app),
@@ -52,6 +66,27 @@ async def test_put_board_updates_and_persists(app) -> None:
     assert persisted["board"]["title"] == "Roadmap Board"
     assert persisted["board"]["columns"][1]["title"] == "Discovery Queue"
     assert len(persisted["board"]["cards"]) == 1
+
+
+@pytest.mark.anyio
+async def test_put_board_creates_new_board_and_get_by_id(app) -> None:
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app),
+        base_url="http://testserver",
+    ) as client:
+        payload = (await client.get("/api/board")).json()
+        payload["board"]["id"] = "board_marketing"
+        payload["board"]["title"] = "Marketing Board"
+
+        create_response = await client.put("/api/board", json=payload)
+        created_board = await client.get("/api/board?board_id=board_marketing")
+        board_list = await client.get("/api/boards")
+
+    assert create_response.status_code == 200
+    assert create_response.json()["board"]["id"] == "board_marketing"
+    assert created_board.status_code == 200
+    assert created_board.json()["board"]["title"] == "Marketing Board"
+    assert len(board_list.json()["boards"]) == 2
 
 
 @pytest.mark.anyio

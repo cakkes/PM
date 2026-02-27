@@ -114,12 +114,12 @@ Success Criteria
 ## Part 8: AI Connectivity (OpenRouter)
 
 Checklist
-- [ ] Add backend client for OpenRouter using `OPENROUTER_API_KEY`.
-- [ ] Use `openai/gpt-oss-120b:free`, with fallback to `openai/gpt-oss-120b`.
-- [ ] Add a simple endpoint to test AI connectivity.
+- [x] Add backend client for OpenRouter using `OPENROUTER_API_KEY`.
+- [x] Use `openai/gpt-oss-120b:free`, with fallback to `openai/gpt-oss-120b`.
+- [x] Add a simple endpoint to test AI connectivity.
 
 Tests
-- [ ] Backend integration test that calls the AI with “2+2” and validates a non-empty response.
+- [x] Backend integration test that calls the AI with “2+2” and validates a non-empty response (opt-in via `RUN_OPENROUTER_INTEGRATION=1`).
 
 Success Criteria
 - AI call succeeds locally in Docker with the provided key.
@@ -127,13 +127,13 @@ Success Criteria
 ## Part 9: AI Structured Outputs for Kanban Updates
 
 Checklist
-- [ ] Define a Structured Outputs schema for AI responses (chat reply + optional Kanban updates).
-- [ ] Include the current Kanban JSON + conversation history in AI requests.
-- [ ] Apply AI updates server-side if returned by the model.
+- [x] Define a Structured Outputs schema for AI responses (chat reply + optional Kanban updates).
+- [x] Include the current Kanban JSON + conversation history in AI requests.
+- [x] Apply AI updates server-side if returned by the model.
 
 Tests
-- [ ] Backend tests for schema validation and update application logic.
-- [ ] Integration test with mocked AI response returning an update.
+- [x] Backend tests for schema validation and update application logic.
+- [x] Integration test with mocked AI response returning an update.
 
 Success Criteria
 - AI responses are validated against the schema.
@@ -142,14 +142,14 @@ Success Criteria
 ## Part 10: AI Chat UI
 
 Checklist
-- [ ] Add sidebar chat UI to the frontend.
-- [ ] Wire chat to backend AI endpoint with streaming or polling as appropriate.
-- [ ] If AI returns updates, refresh the Kanban automatically.
-- [ ] Keep UI consistent with the provided color scheme.
+- [x] Add sidebar chat UI to the frontend.
+- [x] Wire chat to backend AI endpoint with streaming or polling as appropriate.
+- [x] If AI returns updates, refresh the Kanban automatically.
+- [x] Keep UI consistent with the provided color scheme.
 
 Tests
-- [ ] Frontend unit tests for chat UI state.
-- [ ] Playwright E2E for chat flow and Kanban update after AI response.
+- [x] Frontend unit tests for chat UI state.
+- [x] Playwright E2E for chat flow and Kanban update after AI response.
 
 Success Criteria
 - Chat UI works end-to-end.

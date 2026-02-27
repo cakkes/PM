@@ -32,38 +32,182 @@ def _connect(db_path: str) -> sqlite3.Connection:
     return conn
 
 
+def _table_exists(conn: sqlite3.Connection, table_name: str) -> bool:
+    row = conn.execute(
+        "SELECT name FROM sqlite_master WHERE type = 'table' AND name = ?",
+        (table_name,),
+    ).fetchone()
+    return row is not None
+
+
+def _index_columns(conn: sqlite3.Connection, index_name: str) -> list[str]:
+    rows = conn.execute(f'PRAGMA index_info("{index_name}")').fetchall()
+    return [row["name"] for row in rows if row["name"]]
+
+
+def _has_legacy_unique_user_board(conn: sqlite3.Connection) -> bool:
+    if not _table_exists(conn, "boards"):
+        return False
+    indexes = conn.execute('PRAGMA index_list("boards")').fetchall()
+    for index in indexes:
+        if index["unique"] != 1:
+            continue
+        if _index_columns(conn, index["name"]) == ["user_id"]:
+            return True
+    return False
+
+
+def _is_composite_primary_key(
+    conn: sqlite3.Connection, table_name: str, columns: tuple[str, ...]
+) -> bool:
+    if not _table_exists(conn, table_name):
+        return False
+    info = conn.execute(f'PRAGMA table_info("{table_name}")').fetchall()
+    pk_columns = [
+        row["name"]
+        for row in sorted(info, key=lambda item: item["pk"])
+        if row["pk"] > 0
+    ]
+    return pk_columns == list(columns)
+
+
+def _needs_multiboard_migration(conn: sqlite3.Connection) -> bool:
+    if not _table_exists(conn, "boards"):
+        return False
+    if _has_legacy_unique_user_board(conn):
+        return True
+    if not _is_composite_primary_key(conn, "columns", ("board_id", "id")):
+        return True
+    if not _is_composite_primary_key(conn, "cards", ("board_id", "id")):
+        return True
+    return False
+
+
+def _migrate_to_multiboard_schema(conn: sqlite3.Connection) -> None:
+    if not _needs_multiboard_migration(conn):
+        return
+
+    conn.execute("PRAGMA foreign_keys = OFF")
+    try:
+        conn.executescript(
+            """
+            DROP TABLE IF EXISTS cards_new;
+            DROP TABLE IF EXISTS columns_new;
+            DROP TABLE IF EXISTS boards_new;
+
+            CREATE TABLE boards_new (
+                id TEXT PRIMARY KEY,
+                user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                title TEXT NOT NULL,
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL
+            );
+
+            CREATE TABLE columns_new (
+                id TEXT NOT NULL,
+                board_id TEXT NOT NULL REFERENCES boards_new(id) ON DELETE CASCADE,
+                title TEXT NOT NULL,
+                position INTEGER NOT NULL,
+                PRIMARY KEY (board_id, id),
+                UNIQUE(board_id, position)
+            );
+
+            CREATE TABLE cards_new (
+                id TEXT NOT NULL,
+                board_id TEXT NOT NULL REFERENCES boards_new(id) ON DELETE CASCADE,
+                column_id TEXT NOT NULL,
+                title TEXT NOT NULL,
+                details TEXT NOT NULL,
+                position INTEGER NOT NULL,
+                PRIMARY KEY (board_id, id),
+                UNIQUE(board_id, column_id, position),
+                FOREIGN KEY (board_id, column_id)
+                    REFERENCES columns_new(board_id, id)
+                    ON DELETE CASCADE
+            );
+            """
+        )
+
+        if _table_exists(conn, "boards"):
+            conn.execute(
+                """
+                INSERT INTO boards_new (id, user_id, title, created_at, updated_at)
+                SELECT id, user_id, title, created_at, updated_at
+                FROM boards
+                """
+            )
+        if _table_exists(conn, "columns"):
+            conn.execute(
+                """
+                INSERT INTO columns_new (id, board_id, title, position)
+                SELECT id, board_id, title, position
+                FROM columns
+                """
+            )
+        if _table_exists(conn, "cards"):
+            conn.execute(
+                """
+                INSERT INTO cards_new (id, board_id, column_id, title, details, position)
+                SELECT id, board_id, column_id, title, details, position
+                FROM cards
+                """
+            )
+
+        conn.executescript(
+            """
+            DROP TABLE IF EXISTS cards;
+            DROP TABLE IF EXISTS columns;
+            DROP TABLE IF EXISTS boards;
+            ALTER TABLE boards_new RENAME TO boards;
+            ALTER TABLE columns_new RENAME TO columns;
+            ALTER TABLE cards_new RENAME TO cards;
+            """
+        )
+    finally:
+        conn.execute("PRAGMA foreign_keys = ON")
+
+
 def _init_db(conn: sqlite3.Connection) -> None:
-    conn.executescript(
+    conn.execute(
         """
         CREATE TABLE IF NOT EXISTS users (
             id TEXT PRIMARY KEY,
             username TEXT NOT NULL UNIQUE
-        );
-
+        )
+        """
+    )
+    _migrate_to_multiboard_schema(conn)
+    conn.executescript(
+        """
         CREATE TABLE IF NOT EXISTS boards (
             id TEXT PRIMARY KEY,
-            user_id TEXT NOT NULL UNIQUE REFERENCES users(id) ON DELETE CASCADE,
+            user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
             title TEXT NOT NULL,
             created_at TEXT NOT NULL,
             updated_at TEXT NOT NULL
         );
 
         CREATE TABLE IF NOT EXISTS columns (
-            id TEXT PRIMARY KEY,
+            id TEXT NOT NULL,
             board_id TEXT NOT NULL REFERENCES boards(id) ON DELETE CASCADE,
             title TEXT NOT NULL,
             position INTEGER NOT NULL,
+            PRIMARY KEY (board_id, id),
             UNIQUE(board_id, position)
         );
 
         CREATE TABLE IF NOT EXISTS cards (
-            id TEXT PRIMARY KEY,
+            id TEXT NOT NULL,
             board_id TEXT NOT NULL REFERENCES boards(id) ON DELETE CASCADE,
-            column_id TEXT NOT NULL REFERENCES columns(id) ON DELETE CASCADE,
+            column_id TEXT NOT NULL,
             title TEXT NOT NULL,
             details TEXT NOT NULL,
             position INTEGER NOT NULL,
-            UNIQUE(column_id, position)
+            PRIMARY KEY (board_id, id),
+            UNIQUE(board_id, column_id, position),
+            FOREIGN KEY (board_id, column_id)
+                REFERENCES columns(board_id, id)
+                ON DELETE CASCADE
         );
         """
     )
@@ -135,7 +279,7 @@ def _validate_position(value: object, field_name: str) -> int:
     return value
 
 
-def _validate_payload_shape(payload: dict, user_id: str, username: str, board_id: str) -> None:
+def _validate_payload_shape(payload: dict, user_id: str, username: str) -> str:
     allowed_top = {"schema_version", "user", "board"}
     if set(payload.keys()) != allowed_top:
         raise ValueError("Payload must contain only schema_version, user, and board.")
@@ -153,8 +297,7 @@ def _validate_payload_shape(payload: dict, user_id: str, username: str, board_id
     board = _require(payload.get("board"), "board", dict)
     if set(board.keys()) != {"id", "title", "columns", "cards"}:
         raise ValueError("board must contain only id, title, columns, and cards.")
-    if _validate_id(board.get("id"), "board.id") != board_id:
-        raise ValueError("board.id does not match user board.")
+    board_id = _validate_id(board.get("id"), "board.id")
     _validate_text(board.get("title"), "board.title", 1, 120)
 
     columns = _require(board.get("columns"), "board.columns", list)
@@ -204,29 +347,54 @@ def _validate_payload_shape(payload: dict, user_id: str, username: str, board_id
         if card_position_key in seen_card_positions:
             raise ValueError("Card positions must be unique within a column.")
         seen_card_positions.add(card_position_key)
+    return board_id
 
 
-def _read_user_and_board(
-    conn: sqlite3.Connection, username: str
-) -> tuple[sqlite3.Row, sqlite3.Row]:
+def _read_user(conn: sqlite3.Connection, username: str) -> sqlite3.Row:
     user = conn.execute(
         "SELECT id, username FROM users WHERE username = ?",
         (username,),
     ).fetchone()
     if user is None:
         raise ValueError("User not found.")
+    return user
 
-    board = conn.execute(
-        "SELECT id, title FROM boards WHERE user_id = ?",
-        (user["id"],),
-    ).fetchone()
+
+def _read_board(
+    conn: sqlite3.Connection, user_id: str, board_id: str | None = None
+) -> sqlite3.Row:
+    if board_id is None:
+        board = conn.execute(
+            """
+            SELECT id, title
+            FROM boards
+            WHERE user_id = ?
+            ORDER BY created_at ASC, id ASC
+            LIMIT 1
+            """,
+            (user_id,),
+        ).fetchone()
+    else:
+        board = conn.execute(
+            "SELECT id, title FROM boards WHERE user_id = ? AND id = ?",
+            (user_id, board_id),
+        ).fetchone()
     if board is None:
         raise ValueError("Board not found.")
-    return user, board
+    return board
 
 
-def _read_payload(conn: sqlite3.Connection, username: str) -> dict:
-    user, board = _read_user_and_board(conn, username)
+def _board_exists_for_user(conn: sqlite3.Connection, user_id: str, board_id: str) -> bool:
+    row = conn.execute(
+        "SELECT 1 FROM boards WHERE user_id = ? AND id = ?",
+        (user_id, board_id),
+    ).fetchone()
+    return row is not None
+
+
+def _read_payload(conn: sqlite3.Connection, username: str, board_id: str | None = None) -> dict:
+    user = _read_user(conn, username)
+    board = _read_board(conn, user["id"], board_id=board_id)
     columns = conn.execute(
         """
         SELECT id, title, position
@@ -269,11 +437,30 @@ def _read_payload(conn: sqlite3.Connection, username: str) -> dict:
     }
 
 
-def get_board_payload(db_path: str, username: str = DEFAULT_USERNAME) -> dict:
+def get_board_payload(
+    db_path: str, username: str = DEFAULT_USERNAME, board_id: str | None = None
+) -> dict:
     with _connect(db_path) as conn:
         _init_db(conn)
         _seed_default_user_board(conn)
-        return _read_payload(conn, username)
+        return _read_payload(conn, username, board_id=board_id)
+
+
+def list_board_summaries(db_path: str, username: str = DEFAULT_USERNAME) -> list[dict]:
+    with _connect(db_path) as conn:
+        _init_db(conn)
+        _seed_default_user_board(conn)
+        user = _read_user(conn, username)
+        rows = conn.execute(
+            """
+            SELECT id, title
+            FROM boards
+            WHERE user_id = ?
+            ORDER BY updated_at DESC, id ASC
+            """,
+            (user["id"],),
+        ).fetchall()
+        return [{"id": row["id"], "title": row["title"]} for row in rows]
 
 
 def _replace_board(conn: sqlite3.Connection, board_id: str, board: dict) -> None:
@@ -315,8 +502,25 @@ def update_board_payload(
     with _connect(db_path) as conn:
         _init_db(conn)
         _seed_default_user_board(conn)
-        user, board = _read_user_and_board(conn, username)
-        _validate_payload_shape(payload, user["id"], user["username"], board["id"])
-        _replace_board(conn, board["id"], payload["board"])
+        user = _read_user(conn, username)
+        target_board_id = _validate_payload_shape(payload, user["id"], user["username"])
+
+        if not _board_exists_for_user(conn, user["id"], target_board_id):
+            existing_owner = conn.execute(
+                "SELECT user_id FROM boards WHERE id = ?",
+                (target_board_id,),
+            ).fetchone()
+            if existing_owner is not None and existing_owner["user_id"] != user["id"]:
+                raise ValueError("board.id already exists.")
+            now = _now_iso()
+            conn.execute(
+                """
+                INSERT INTO boards (id, user_id, title, created_at, updated_at)
+                VALUES (?, ?, ?, ?, ?)
+                """,
+                (target_board_id, user["id"], payload["board"]["title"], now, now),
+            )
+
+        _replace_board(conn, target_board_id, payload["board"])
         conn.commit()
-        return _read_payload(conn, username)
+        return _read_payload(conn, username, board_id=target_board_id)

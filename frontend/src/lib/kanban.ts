@@ -45,6 +45,22 @@ export type ApiBoardPayload = {
   };
 };
 
+export type ApiBoardSummary = {
+  id: string;
+  title: string;
+};
+
+export type ApiBoardsResponse = {
+  boards: ApiBoardSummary[];
+};
+
+export type ApiAIChatResponse = {
+  model: string;
+  assistant_message: string;
+  board_updated: boolean;
+  board: ApiBoardPayload["board"];
+};
+
 export type BoardContext = {
   schemaVersion: string;
   user: ApiUser;

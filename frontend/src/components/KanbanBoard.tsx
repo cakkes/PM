@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { ChangeEvent, useEffect, useMemo, useState } from "react";
 import {
   DndContext,
   DragOverlay,
@@ -14,6 +14,9 @@ import {
 import { KanbanColumn } from "@/components/KanbanColumn";
 import { KanbanCardPreview } from "@/components/KanbanCardPreview";
 import {
+  type ApiAIChatResponse,
+  type ApiBoardSummary,
+  type ApiBoardsResponse,
   boardContextFromPayload,
   boardDataFromPayload,
   boardPayloadFromData,
@@ -24,6 +27,7 @@ import {
   type BoardContext,
   type BoardData,
 } from "@/lib/kanban";
+import { AIChatSidebar } from "@/components/AIChatSidebar";
 
 type KanbanBoardProps = {
   onLogout?: () => void;
@@ -33,6 +37,8 @@ export const KanbanBoard = ({ onLogout }: KanbanBoardProps) => {
   const [board, setBoard] = useState<BoardData>(() => initialData);
   const [activeCardId, setActiveCardId] = useState<string | null>(null);
   const [boardContext, setBoardContext] = useState<BoardContext | null>(null);
+  const [boardSummaries, setBoardSummaries] = useState<ApiBoardSummary[]>([]);
+  const [selectedBoardId, setSelectedBoardId] = useState<string | null>(null);
   const [isApiConnected, setIsApiConnected] = useState(false);
   const [syncError, setSyncError] = useState("");
 
@@ -44,6 +50,18 @@ export const KanbanBoard = ({ onLogout }: KanbanBoardProps) => {
 
   const cardsById = useMemo(() => board.cards, [board.cards]);
 
+  const upsertBoardSummary = (id: string, title: string) => {
+    setBoardSummaries((current) => {
+      const existingIndex = current.findIndex((item) => item.id === id);
+      if (existingIndex === -1) {
+        return [{ id, title }, ...current];
+      }
+      const next = [...current];
+      next[existingIndex] = { id, title };
+      return next;
+    });
+  };
+
   useEffect(() => {
     let canceled = false;
 
@@ -54,11 +72,18 @@ export const KanbanBoard = ({ onLogout }: KanbanBoardProps) => {
           throw new Error(`Unexpected status ${response.status}`);
         }
         const payload = (await response.json()) as ApiBoardPayload;
+        const boardsResponse = await fetch("/api/boards");
+        if (!boardsResponse.ok) {
+          throw new Error(`Unexpected status ${boardsResponse.status}`);
+        }
+        const boardsPayload = (await boardsResponse.json()) as ApiBoardsResponse;
         if (canceled) {
           return;
         }
         setBoard(boardDataFromPayload(payload));
         setBoardContext(boardContextFromPayload(payload));
+        setBoardSummaries(boardsPayload.boards);
+        setSelectedBoardId(payload.board.id);
         setIsApiConnected(true);
         setSyncError("");
       } catch {
@@ -66,6 +91,8 @@ export const KanbanBoard = ({ onLogout }: KanbanBoardProps) => {
           return;
         }
         setIsApiConnected(false);
+        setBoardSummaries([]);
+        setSelectedBoardId(null);
         setSyncError("API unavailable. Running with local demo data.");
       }
     };
@@ -96,10 +123,36 @@ export const KanbanBoard = ({ onLogout }: KanbanBoardProps) => {
       const saved = (await response.json()) as ApiBoardPayload;
       setBoard(boardDataFromPayload(saved));
       setBoardContext(boardContextFromPayload(saved));
+      setSelectedBoardId(saved.board.id);
+      upsertBoardSummary(saved.board.id, saved.board.title);
       setSyncError("");
     } catch {
       setBoard(previous);
       setSyncError("Unable to save board changes. Restored previous state.");
+    }
+  };
+
+  const handleSelectBoard = async (event: ChangeEvent<HTMLSelectElement>) => {
+    const nextBoardId = event.target.value;
+    if (!nextBoardId || !isApiConnected) {
+      return;
+    }
+    const previousBoardId = selectedBoardId;
+    setSelectedBoardId(nextBoardId);
+    try {
+      const response = await fetch(
+        `/api/board?board_id=${encodeURIComponent(nextBoardId)}`
+      );
+      if (!response.ok) {
+        throw new Error(`Unexpected status ${response.status}`);
+      }
+      const payload = (await response.json()) as ApiBoardPayload;
+      setBoard(boardDataFromPayload(payload));
+      setBoardContext(boardContextFromPayload(payload));
+      setSyncError("");
+    } catch {
+      setSelectedBoardId(previousBoardId);
+      setSyncError("Unable to load selected board.");
     }
   };
 
@@ -173,7 +226,43 @@ export const KanbanBoard = ({ onLogout }: KanbanBoardProps) => {
     });
   };
 
+  const handleUpdateCard = (cardId: string, title: string, details: string) => {
+    applyOptimisticUpdate((current) => {
+      const existing = current.cards[cardId];
+      if (!existing) {
+        return current;
+      }
+      return {
+        ...current,
+        cards: {
+          ...current.cards,
+          [cardId]: {
+            ...existing,
+            title,
+            details: details || "No details yet.",
+          },
+        },
+      };
+    });
+  };
+
   const activeCard = activeCardId ? cardsById[activeCardId] : null;
+
+  const handleAIResponse = (response: ApiAIChatResponse) => {
+    if (!response.board_updated || !boardContext) {
+      return;
+    }
+    const nextPayload: ApiBoardPayload = {
+      schema_version: boardContext.schemaVersion,
+      user: boardContext.user,
+      board: response.board,
+    };
+    setBoard(boardDataFromPayload(nextPayload));
+    setBoardContext(boardContextFromPayload(nextPayload));
+    setSelectedBoardId(nextPayload.board.id);
+    upsertBoardSummary(nextPayload.board.id, nextPayload.board.title);
+    setSyncError("");
+  };
 
   return (
     <div className="relative overflow-hidden">
@@ -185,7 +274,7 @@ export const KanbanBoard = ({ onLogout }: KanbanBoardProps) => {
           <div className="flex flex-wrap items-start justify-between gap-6">
             <div>
               <p className="text-xs font-semibold uppercase tracking-[0.35em] text-[var(--gray-text)]">
-                Single Board Kanban
+                Multi Board Kanban
               </p>
               <h1 className="mt-3 font-display text-4xl font-semibold text-[var(--navy-dark)]">
                 Kanban Studio
@@ -200,8 +289,27 @@ export const KanbanBoard = ({ onLogout }: KanbanBoardProps) => {
                 Focus
               </p>
               <p className="mt-2 text-lg font-semibold text-[var(--primary-blue)]">
-                One board. Five columns. Zero clutter.
+                Multiple boards. Five columns each.
               </p>
+              {isApiConnected && boardSummaries.length > 0 ? (
+                <label className="mt-4 block">
+                  <span className="text-xs font-semibold uppercase tracking-[0.2em] text-[var(--gray-text)]">
+                    Board
+                  </span>
+                  <select
+                    aria-label="Board selector"
+                    className="mt-2 w-full rounded-xl border border-[var(--stroke)] bg-white px-3 py-2 text-sm text-[var(--navy-dark)] outline-none transition focus:border-[var(--primary-blue)]"
+                    value={selectedBoardId ?? ""}
+                    onChange={handleSelectBoard}
+                  >
+                    {boardSummaries.map((item) => (
+                      <option key={item.id} value={item.id}>
+                        {item.title}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              ) : null}
               {syncError ? (
                 <p className="mt-2 text-xs font-semibold text-[var(--secondary-purple)]" role="alert">
                   {syncError}
@@ -231,32 +339,41 @@ export const KanbanBoard = ({ onLogout }: KanbanBoardProps) => {
           </div>
         </header>
 
-        <DndContext
-          sensors={sensors}
-          collisionDetection={closestCorners}
-          onDragStart={handleDragStart}
-          onDragEnd={handleDragEnd}
-        >
-          <section className="grid gap-6 lg:grid-cols-5">
-            {board.columns.map((column) => (
-              <KanbanColumn
-                key={column.id}
-                column={column}
-                cards={column.cardIds.map((cardId) => board.cards[cardId])}
-                onRename={handleRenameColumn}
-                onAddCard={handleAddCard}
-                onDeleteCard={handleDeleteCard}
-              />
-            ))}
-          </section>
-          <DragOverlay>
-            {activeCard ? (
-              <div className="w-[260px]">
-                <KanbanCardPreview card={activeCard} />
-              </div>
-            ) : null}
-          </DragOverlay>
-        </DndContext>
+        <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_360px]">
+          <DndContext
+            sensors={sensors}
+            collisionDetection={closestCorners}
+            onDragStart={handleDragStart}
+            onDragEnd={handleDragEnd}
+          >
+            <section className="grid gap-6 lg:grid-cols-5">
+              {board.columns.map((column) => (
+                <KanbanColumn
+                  key={column.id}
+                  column={column}
+                  cards={column.cardIds.map((cardId) => board.cards[cardId])}
+                  onRename={handleRenameColumn}
+                  onAddCard={handleAddCard}
+                  onUpdateCard={handleUpdateCard}
+                  onDeleteCard={handleDeleteCard}
+                />
+              ))}
+            </section>
+            <DragOverlay>
+              {activeCard ? (
+                <div className="w-[260px]">
+                  <KanbanCardPreview card={activeCard} />
+                </div>
+              ) : null}
+            </DragOverlay>
+          </DndContext>
+
+          <AIChatSidebar
+            apiEnabled={isApiConnected}
+            boardId={selectedBoardId}
+            onBoardUpdate={handleAIResponse}
+          />
+        </div>
       </main>
     </div>
   );

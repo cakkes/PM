@@ -1,0 +1,33 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://pm.local/schemas/ai-chat-response.schema.json",
+  "title": "AI Chat Response for Kanban Updates",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "assistant_message",
+    "board_updates"
+  ],
+  "properties": {
+    "assistant_message": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 4000
+    },
+    "board_updates": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "additionalProperties": false,
+      "required": [
+        "board"
+      ],
+      "properties": {
+        "board": {
+          "type": "object"
+        }
+      }
+    }
+  }
+}

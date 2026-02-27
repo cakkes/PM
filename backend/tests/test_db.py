@@ -1,7 +1,12 @@
 import sqlite3
 from pathlib import Path
 
-from backend.db import get_board_payload, initialize_database, update_board_payload
+from backend.db import (
+    get_board_payload,
+    initialize_database,
+    list_board_summaries,
+    update_board_payload,
+)
 
 
 def test_initialize_database_creates_tables_and_seed_data(tmp_path: Path) -> None:
@@ -51,3 +56,93 @@ def test_update_board_payload_persists_changes(tmp_path: Path) -> None:
     assert updated["board"]["columns"][0]["title"] == "Ready"
     assert len(updated["board"]["cards"]) == 1
     assert updated["board"]["cards"][0]["id"] == "card_seed"
+
+
+def test_update_board_payload_creates_second_board(tmp_path: Path) -> None:
+    db_path = tmp_path / "pm-test.db"
+    initialize_database(str(db_path))
+    current = get_board_payload(str(db_path))
+
+    current["board"]["id"] = "board_marketing"
+    current["board"]["title"] = "Marketing Board"
+
+    created = update_board_payload(str(db_path), current)
+    boards = list_board_summaries(str(db_path))
+
+    assert created["board"]["id"] == "board_marketing"
+    assert created["board"]["title"] == "Marketing Board"
+    assert len(boards) == 2
+
+
+def test_initialize_database_migrates_legacy_single_board_schema(tmp_path: Path) -> None:
+    db_path = tmp_path / "pm-test.db"
+
+    conn = sqlite3.connect(db_path)
+    try:
+        conn.executescript(
+            """
+            CREATE TABLE users (
+                id TEXT PRIMARY KEY,
+                username TEXT NOT NULL UNIQUE
+            );
+
+            CREATE TABLE boards (
+                id TEXT PRIMARY KEY,
+                user_id TEXT NOT NULL UNIQUE REFERENCES users(id) ON DELETE CASCADE,
+                title TEXT NOT NULL,
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL
+            );
+
+            CREATE TABLE columns (
+                id TEXT PRIMARY KEY,
+                board_id TEXT NOT NULL REFERENCES boards(id) ON DELETE CASCADE,
+                title TEXT NOT NULL,
+                position INTEGER NOT NULL,
+                UNIQUE(board_id, position)
+            );
+
+            CREATE TABLE cards (
+                id TEXT PRIMARY KEY,
+                board_id TEXT NOT NULL REFERENCES boards(id) ON DELETE CASCADE,
+                column_id TEXT NOT NULL REFERENCES columns(id) ON DELETE CASCADE,
+                title TEXT NOT NULL,
+                details TEXT NOT NULL,
+                position INTEGER NOT NULL,
+                UNIQUE(column_id, position)
+            );
+            """
+        )
+        conn.execute(
+            "INSERT INTO users (id, username) VALUES ('user_1', 'user')"
+        )
+        conn.execute(
+            """
+            INSERT INTO boards (id, user_id, title, created_at, updated_at)
+            VALUES ('board_user_1', 'user_1', 'My Project Board', '2026-01-01T00:00:00+00:00', '2026-01-01T00:00:00+00:00')
+            """
+        )
+        conn.executemany(
+            "INSERT INTO columns (id, board_id, title, position) VALUES (?, 'board_user_1', ?, ?)",
+            [
+                ("col_backlog", "Backlog", 0),
+                ("col_discovery", "Discovery", 1),
+                ("col_progress", "In Progress", 2),
+                ("col_review", "Review", 3),
+                ("col_done", "Done", 4),
+            ],
+        )
+        conn.commit()
+    finally:
+        conn.close()
+
+    initialize_database(str(db_path))
+    current = get_board_payload(str(db_path))
+    current["board"]["id"] = "board_second"
+    current["board"]["title"] = "Second Board"
+
+    created = update_board_payload(str(db_path), current)
+    boards = list_board_summaries(str(db_path))
+
+    assert created["board"]["id"] == "board_second"
+    assert len(boards) == 2
