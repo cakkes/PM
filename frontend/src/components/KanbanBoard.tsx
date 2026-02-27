@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
   DndContext,
   DragOverlay,
@@ -13,7 +13,17 @@ import {
 } from "@dnd-kit/core";
 import { KanbanColumn } from "@/components/KanbanColumn";
 import { KanbanCardPreview } from "@/components/KanbanCardPreview";
-import { createId, initialData, moveCard, type BoardData } from "@/lib/kanban";
+import {
+  boardContextFromPayload,
+  boardDataFromPayload,
+  boardPayloadFromData,
+  createId,
+  initialData,
+  moveCard,
+  type ApiBoardPayload,
+  type BoardContext,
+  type BoardData,
+} from "@/lib/kanban";
 
 type KanbanBoardProps = {
   onLogout?: () => void;
@@ -22,6 +32,9 @@ type KanbanBoardProps = {
 export const KanbanBoard = ({ onLogout }: KanbanBoardProps) => {
   const [board, setBoard] = useState<BoardData>(() => initialData);
   const [activeCardId, setActiveCardId] = useState<string | null>(null);
+  const [boardContext, setBoardContext] = useState<BoardContext | null>(null);
+  const [isApiConnected, setIsApiConnected] = useState(false);
+  const [syncError, setSyncError] = useState("");
 
   const sensors = useSensors(
     useSensor(PointerSensor, {
@@ -30,6 +43,73 @@ export const KanbanBoard = ({ onLogout }: KanbanBoardProps) => {
   );
 
   const cardsById = useMemo(() => board.cards, [board.cards]);
+
+  useEffect(() => {
+    let canceled = false;
+
+    const loadBoard = async () => {
+      try {
+        const response = await fetch("/api/board");
+        if (!response.ok) {
+          throw new Error(`Unexpected status ${response.status}`);
+        }
+        const payload = (await response.json()) as ApiBoardPayload;
+        if (canceled) {
+          return;
+        }
+        setBoard(boardDataFromPayload(payload));
+        setBoardContext(boardContextFromPayload(payload));
+        setIsApiConnected(true);
+        setSyncError("");
+      } catch {
+        if (canceled) {
+          return;
+        }
+        setIsApiConnected(false);
+        setSyncError("API unavailable. Running with local demo data.");
+      }
+    };
+
+    void loadBoard();
+    return () => {
+      canceled = true;
+    };
+  }, []);
+
+  const persistBoard = async (next: BoardData, previous: BoardData) => {
+    if (!isApiConnected || !boardContext) {
+      return;
+    }
+
+    try {
+      const payload = boardPayloadFromData(next, boardContext);
+      const response = await fetch("/api/board", {
+        method: "PUT",
+        headers: {
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify(payload),
+      });
+      if (!response.ok) {
+        throw new Error(`Unexpected status ${response.status}`);
+      }
+      const saved = (await response.json()) as ApiBoardPayload;
+      setBoard(boardDataFromPayload(saved));
+      setBoardContext(boardContextFromPayload(saved));
+      setSyncError("");
+    } catch {
+      setBoard(previous);
+      setSyncError("Unable to save board changes. Restored previous state.");
+    }
+  };
+
+  const applyOptimisticUpdate = (update: (current: BoardData) => BoardData) => {
+    setBoard((current) => {
+      const next = update(current);
+      void persistBoard(next, current);
+      return next;
+    });
+  };
 
   const handleDragStart = (event: DragStartEvent) => {
     setActiveCardId(event.active.id as string);
@@ -43,16 +123,16 @@ export const KanbanBoard = ({ onLogout }: KanbanBoardProps) => {
       return;
     }
 
-    setBoard((prev) => ({
-      ...prev,
-      columns: moveCard(prev.columns, active.id as string, over.id as string),
+    applyOptimisticUpdate((current) => ({
+      ...current,
+      columns: moveCard(current.columns, active.id as string, over.id as string),
     }));
   };
 
   const handleRenameColumn = (columnId: string, title: string) => {
-    setBoard((prev) => ({
-      ...prev,
-      columns: prev.columns.map((column) =>
+    applyOptimisticUpdate((current) => ({
+      ...current,
+      columns: current.columns.map((column) =>
         column.id === columnId ? { ...column, title } : column
       ),
     }));
@@ -60,13 +140,13 @@ export const KanbanBoard = ({ onLogout }: KanbanBoardProps) => {
 
   const handleAddCard = (columnId: string, title: string, details: string) => {
     const id = createId("card");
-    setBoard((prev) => ({
-      ...prev,
+    applyOptimisticUpdate((current) => ({
+      ...current,
       cards: {
-        ...prev.cards,
+        ...current.cards,
         [id]: { id, title, details: details || "No details yet." },
       },
-      columns: prev.columns.map((column) =>
+      columns: current.columns.map((column) =>
         column.id === columnId
           ? { ...column, cardIds: [...column.cardIds, id] }
           : column
@@ -75,13 +155,13 @@ export const KanbanBoard = ({ onLogout }: KanbanBoardProps) => {
   };
 
   const handleDeleteCard = (columnId: string, cardId: string) => {
-    setBoard((prev) => {
+    applyOptimisticUpdate((current) => {
       return {
-        ...prev,
+        ...current,
         cards: Object.fromEntries(
-          Object.entries(prev.cards).filter(([id]) => id !== cardId)
+          Object.entries(current.cards).filter(([id]) => id !== cardId)
         ),
-        columns: prev.columns.map((column) =>
+        columns: current.columns.map((column) =>
           column.id === columnId
             ? {
                 ...column,
@@ -122,6 +202,11 @@ export const KanbanBoard = ({ onLogout }: KanbanBoardProps) => {
               <p className="mt-2 text-lg font-semibold text-[var(--primary-blue)]">
                 One board. Five columns. Zero clutter.
               </p>
+              {syncError ? (
+                <p className="mt-2 text-xs font-semibold text-[var(--secondary-purple)]" role="alert">
+                  {syncError}
+                </p>
+              ) : null}
               {onLogout ? (
                 <button
                   type="button"

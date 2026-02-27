@@ -1,6 +1,6 @@
 "use client";
 
-import { FormEvent, useEffect, useState } from "react";
+import { FormEvent, useState } from "react";
 import { KanbanBoard } from "@/components/KanbanBoard";
 
 const AUTH_STORAGE_KEY = "pm-authenticated";
@@ -8,16 +8,15 @@ const VALID_USERNAME = "user";
 const VALID_PASSWORD = "password";
 
 export default function Home() {
-  const [isReady, setIsReady] = useState(false);
-  const [isAuthenticated, setIsAuthenticated] = useState(false);
+  const [isAuthenticated, setIsAuthenticated] = useState(() => {
+    if (typeof window === "undefined") {
+      return false;
+    }
+    return window.localStorage.getItem(AUTH_STORAGE_KEY) === "true";
+  });
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
-
-  useEffect(() => {
-    setIsAuthenticated(window.localStorage.getItem(AUTH_STORAGE_KEY) === "true");
-    setIsReady(true);
-  }, []);
 
   const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -36,10 +35,6 @@ export default function Home() {
     window.localStorage.removeItem(AUTH_STORAGE_KEY);
     setIsAuthenticated(false);
   };
-
-  if (!isReady) {
-    return null;
-  }
 
   if (!isAuthenticated) {
     return (

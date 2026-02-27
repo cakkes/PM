@@ -3,10 +3,10 @@
 ## Part 1: Plan (this document)
 
 Checklist
-- [ ] Expand this plan into detailed parts with clear steps, tests, and success criteria.
-- [ ] Record selected test tooling: `pytest` for backend, `Vitest + React Testing Library` for frontend unit tests, `Playwright` for frontend integration/E2E.
-- [ ] Note that `frontend/AGENTS.md` creation is deferred until after plan approval.
-- [ ] Present the plan to the user for explicit approval before any implementation work.
+- [x] Expand this plan into detailed parts with clear steps, tests, and success criteria.
+- [x] Record selected test tooling: `pytest` for backend, `Vitest + React Testing Library` for frontend unit tests, `Playwright` for frontend integration/E2E.
+- [x] Note that `frontend/AGENTS.md` creation is deferred until after plan approval.
+- [x] Present the plan to the user for explicit approval before any implementation work.
 
 Tests
 - None (planning only).
@@ -26,7 +26,7 @@ Checklist
 Tests
 - [x] Backend unit test: health endpoint returns 200.
 - [x] Backend unit test: example API route returns expected JSON.
-- [ ] Manual smoke: build and run container, confirm `/` renders simple HTML and API route responds.
+- [x] Manual smoke: build and run container, confirm `/` renders simple HTML and API route responds.
 
 Success Criteria
 - `docker build` and `docker run` succeed locally.
@@ -40,9 +40,9 @@ Checklist
 - [x] Keep frontend-only demo behavior intact for the Kanban board.
 
 Tests
-- [ ] Frontend unit tests for key Kanban components with `Vitest + React Testing Library`.
-- [ ] Frontend integration test with `Playwright` to confirm `/` renders the board.
-- [ ] Backend unit test that static assets are served.
+- [x] Frontend unit tests for key Kanban components with `Vitest + React Testing Library`.
+- [x] Frontend integration test with `Playwright` to confirm `/` renders the board.
+- [x] Backend unit test that static assets are served.
 
 Success Criteria
 - `/` renders the demo Kanban board from the static build.
@@ -67,13 +67,13 @@ Success Criteria
 ## Part 5: Database Modeling
 
 Checklist
-- [ ] Define a formal JSON Schema for the Kanban data model (users, board, columns, cards).
-- [ ] Save the schema document in `docs/` (filename to be chosen).
-- [ ] Document the database approach and mapping to SQLite in `docs/`.
-- [ ] Obtain user sign-off before implementing database code.
+- [x] Define a formal JSON Schema for the Kanban data model (users, board, columns, cards).
+- [x] Save the schema document in `docs/` (`docs/kanban.schema.json`).
+- [x] Document the database approach and mapping to SQLite in `docs/` (`docs/DATABASE.md`).
+- [x] Obtain user sign-off before implementing database code.
 
 Tests
-- [ ] Schema validation test using a representative sample JSON instance.
+- [x] Schema validation test using a representative sample JSON instance.
 
 Success Criteria
 - JSON Schema is clear, versioned, and approved by the user.
@@ -82,14 +82,14 @@ Success Criteria
 ## Part 6: Backend (Kanban API + SQLite)
 
 Checklist
-- [ ] Implement SQLite initialization and migrations (create on first run).
-- [ ] Add API routes to read and update Kanban data for the signed-in user.
-- [ ] Ensure API follows the JSON Schema structure.
-- [ ] Keep API surface minimal and CRUD-focused.
+- [x] Implement SQLite initialization and migrations (create on first run).
+- [x] Add API routes to read and update Kanban data for the signed-in user.
+- [x] Ensure API follows the JSON Schema structure.
+- [x] Keep API surface minimal and CRUD-focused.
 
 Tests
-- [ ] Backend unit tests for all API routes.
-- [ ] Backend unit tests for SQLite initialization and CRUD operations.
+- [x] Backend unit tests for all API routes.
+- [x] Backend unit tests for SQLite initialization and CRUD operations.
 
 Success Criteria
 - API supports read and update for the board.
@@ -99,9 +99,9 @@ Success Criteria
 ## Part 7: Frontend + Backend Integration
 
 Checklist
-- [ ] Replace frontend demo data with API calls.
-- [ ] Implement data fetching, optimistic updates, and error states.
-- [ ] Ensure drag-and-drop and edits persist via API.
+- [x] Replace frontend demo data with API calls.
+- [x] Implement data fetching, optimistic updates, and error states.
+- [x] Ensure drag-and-drop and edits persist via API.
 
 Tests
 - [ ] Frontend integration tests with `Playwright` for create/edit/move cards.

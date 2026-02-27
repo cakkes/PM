@@ -1,10 +1,19 @@
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { vi } from "vitest";
 import Home from "@/app/page";
 
 describe("Login gate", () => {
   beforeEach(() => {
+    vi.spyOn(global, "fetch").mockRejectedValue(new Error("No API in unit tests"));
+  });
+
+  beforeEach(() => {
     window.localStorage.clear();
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
   });
 
   it("rejects invalid credentials", async () => {

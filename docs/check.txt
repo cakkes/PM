@@ -1,0 +1,68 @@
+ 1. Verify base tools
+
+  python3 --version
+  node -v
+  npm -v
+  docker --version
+
+  Expected: Python 3.12+, Node 20+, npm 10+, Docker installed.
+
+  2. Ensure Docker daemon is running
+
+  sudo systemctl enable --now docker
+  systemctl is-active docker
+  docker info
+
+  Expected: active and docker info succeeds.
+
+  3. Ensure your user can use Docker without sudo
+
+  groups | tr ' ' '\n' | rg '^docker$' || sudo usermod -aG docker "$USER"
+  newgrp docker
+  docker info
+
+  If still failing, log out/in once and retry.
+
+  4. Fix DNS/network for npm (this is the root cause of npm failures)
+
+  getent hosts registry.npmjs.org
+  npm ping --registry=https://registry.npmjs.org
+
+  If this fails with EAI_AGAIN, fix DNS first (network/VPN/firewall/proxy). Do
+  not continue until these succeed.
+
+  5. Clean corrupted frontend install
+
+  rm -rf frontend/node_modules
+  mkdir -p ~/.npm/_logs
+  npm cache clean --force
+  npm --prefix frontend ci
+
+  Then verify:
+
+  test -x frontend/node_modules/.bin/vitest && echo OK || echo BROKEN
+
+  6. Install backend deps in venv (if needed)
+
+  python3 -m venv .venv
+  .venv/bin/pip install -r backend/requirements-dev.txt
+
+  7. Run tests in order
+
+  .venv/bin/pytest -q backend/tests
+  npm --prefix frontend run test:unit
+  npm --prefix frontend run test:e2e
+
+  8. Start full app the intended way (Docker)
+
+  ./scripts/start-linux.sh
+
+  Then check:
+
+  curl http://localhost:8000/api/health
+
+  Open http://localhost:8000.
+
+  9. Stop app
+
+  ./scripts/stop-linux.sh

@@ -2,11 +2,9 @@ import httpx
 import anyio.to_thread
 import pytest
 
-from backend.main import app
-
 
 @pytest.mark.anyio
-async def test_root_serves_static_html(monkeypatch: pytest.MonkeyPatch) -> None:
+async def test_root_serves_static_html(app, monkeypatch: pytest.MonkeyPatch) -> None:
     async def run_sync_inline(func, *args, **kwargs):
         return func(*args)
 
