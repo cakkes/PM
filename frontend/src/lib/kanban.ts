@@ -61,6 +61,20 @@ export type ApiAIChatResponse = {
   board: ApiBoardPayload["board"];
 };
 
+export type ApiAIReadinessCheck = {
+  name: string;
+  ok: boolean;
+  detail: string;
+  resolved_ips: string[];
+};
+
+export type ApiAIStatusResponse = {
+  chat_ready: boolean;
+  status: string;
+  checks: ApiAIReadinessCheck[];
+  alternative_methods: string[];
+};
+
 export type BoardContext = {
   schemaVersion: string;
   user: ApiUser;

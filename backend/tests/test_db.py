@@ -26,9 +26,11 @@ def test_initialize_database_creates_tables_and_seed_data(tmp_path: Path) -> Non
         user_count = conn.execute("SELECT COUNT(*) FROM users").fetchone()[0]
         board_count = conn.execute("SELECT COUNT(*) FROM boards").fetchone()[0]
         column_count = conn.execute("SELECT COUNT(*) FROM columns").fetchone()[0]
+        card_count = conn.execute("SELECT COUNT(*) FROM cards").fetchone()[0]
         assert user_count == 1
         assert board_count == 1
         assert column_count == 5
+        assert card_count == 8
     finally:
         conn.close()
 

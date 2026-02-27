@@ -1,7 +1,7 @@
 "use client";
 
-import { FormEvent, KeyboardEvent, useMemo, useState } from "react";
-import type { ApiAIChatResponse } from "@/lib/kanban";
+import { FormEvent, KeyboardEvent, useEffect, useMemo, useState } from "react";
+import type { ApiAIChatResponse, ApiAIStatusResponse } from "@/lib/kanban";
 
 type ChatRole = "user" | "assistant";
 
@@ -20,9 +20,13 @@ export const AIChatSidebar = ({ apiEnabled, boardId, onBoardUpdate }: AIChatSide
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [input, setInput] = useState("");
   const [isLoading, setIsLoading] = useState(false);
+  const [isCheckingReadiness, setIsCheckingReadiness] = useState(false);
+  const [chatReady, setChatReady] = useState(false);
+  const [readinessMessage, setReadinessMessage] = useState("");
+  const [activeProviderLabel, setActiveProviderLabel] = useState("");
   const [error, setError] = useState("");
 
-  const canSend = apiEnabled && !isLoading && input.trim().length > 0;
+  const canSend = apiEnabled && chatReady && !isLoading && input.trim().length > 0;
 
   const history = useMemo(
     () =>
@@ -33,10 +37,71 @@ export const AIChatSidebar = ({ apiEnabled, boardId, onBoardUpdate }: AIChatSide
     [messages]
   );
 
+  useEffect(() => {
+    let canceled = false;
+
+    const loadReadiness = async () => {
+      if (!apiEnabled) {
+        setChatReady(false);
+        setReadinessMessage("");
+        setIsCheckingReadiness(false);
+        return;
+      }
+
+      setIsCheckingReadiness(true);
+      setReadinessMessage("");
+      try {
+        const response = await fetch("/api/ai/status");
+        if (!response.ok) {
+          throw new Error(`Unexpected status ${response.status}`);
+        }
+        const payload = (await response.json()) as ApiAIStatusResponse;
+        if (canceled) {
+          return;
+        }
+        setChatReady(payload.chat_ready);
+        if (payload.chat_ready) {
+          setReadinessMessage("chat ready");
+        } else {
+          setReadinessMessage(
+            payload.status || "chat not ready"
+          );
+        }
+      } catch (readinessError) {
+        if (canceled) {
+          return;
+        }
+        setChatReady(false);
+        if (readinessError instanceof Error) {
+          setReadinessMessage(`chat not ready: ${readinessError.message}`);
+        } else {
+          setReadinessMessage("chat not ready");
+        }
+      } finally {
+        if (!canceled) {
+          setIsCheckingReadiness(false);
+        }
+      }
+    };
+
+    void loadReadiness();
+    return () => {
+      canceled = true;
+    };
+  }, [apiEnabled]);
+
+  const providerLabelForModel = (model: string): string => {
+    const normalized = model.toLowerCase();
+    if (normalized.includes("anthropic/") || normalized.includes("claude")) {
+      return "Claude Haiku";
+    }
+    return "OpenRouter";
+  };
+
   const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     const prompt = input.trim();
-    if (!prompt || isLoading) {
+    if (!prompt || isLoading || !chatReady) {
       return;
     }
 
@@ -55,16 +120,30 @@ export const AIChatSidebar = ({ apiEnabled, boardId, onBoardUpdate }: AIChatSide
         body: JSON.stringify({ message: prompt, history, board_id: boardId }),
       });
       if (!response.ok) {
-        throw new Error(`Unexpected status ${response.status}`);
+        let detail = `Unexpected status ${response.status}`;
+        try {
+          const errorPayload = (await response.json()) as { detail?: string };
+          if (typeof errorPayload.detail === "string" && errorPayload.detail) {
+            detail = errorPayload.detail;
+          }
+        } catch {
+          // Keep default detail when response body is not JSON.
+        }
+        throw new Error(detail);
       }
       const payload = (await response.json()) as ApiAIChatResponse;
+      setActiveProviderLabel(providerLabelForModel(payload.model));
       setMessages((current) => [
         ...current,
         { role: "assistant", content: payload.assistant_message },
       ]);
       onBoardUpdate(payload);
-    } catch {
-      setError("AI request failed. Please try again.");
+    } catch (requestError) {
+      if (requestError instanceof Error) {
+        setError(requestError.message);
+      } else {
+        setError("AI request failed. Please try again.");
+      }
     } finally {
       setIsLoading(false);
     }
@@ -96,6 +175,28 @@ export const AIChatSidebar = ({ apiEnabled, boardId, onBoardUpdate }: AIChatSide
       {!apiEnabled ? (
         <p className="mt-3 text-xs font-semibold text-[var(--secondary-purple)]" role="alert">
           Backend API is unavailable for AI chat.
+        </p>
+      ) : null}
+      {apiEnabled && isCheckingReadiness ? (
+        <p className="mt-3 text-xs font-semibold text-[var(--gray-text)]">
+          Checking chat readiness...
+        </p>
+      ) : null}
+      {apiEnabled && !isCheckingReadiness && readinessMessage ? (
+        <p
+          className={
+            chatReady
+              ? "mt-3 text-xs font-semibold text-[var(--primary-blue)]"
+              : "mt-3 text-xs font-semibold text-[var(--secondary-purple)]"
+          }
+          role={chatReady ? undefined : "alert"}
+        >
+          {readinessMessage}
+        </p>
+      ) : null}
+      {activeProviderLabel ? (
+        <p className="mt-2 text-xs font-semibold text-[var(--gray-text)]">
+          Provider in use: {activeProviderLabel}
         </p>
       ) : null}
       {error ? (

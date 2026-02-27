@@ -19,6 +19,57 @@ DEFAULT_COLUMNS = [
     ("col_done", "Done"),
 ]
 
+DEFAULT_CARDS = [
+    (
+        "card_1",
+        "col_backlog",
+        "Align roadmap themes",
+        "Draft quarterly themes with impact statements and metrics.",
+    ),
+    (
+        "card_2",
+        "col_backlog",
+        "Gather customer signals",
+        "Review support tags, sales notes, and churn feedback.",
+    ),
+    (
+        "card_3",
+        "col_discovery",
+        "Prototype analytics view",
+        "Sketch initial dashboard layout and key drill-downs.",
+    ),
+    (
+        "card_4",
+        "col_progress",
+        "Refine status language",
+        "Standardize column labels and tone across the board.",
+    ),
+    (
+        "card_5",
+        "col_progress",
+        "Design card layout",
+        "Add hierarchy and spacing for scanning dense lists.",
+    ),
+    (
+        "card_6",
+        "col_review",
+        "QA micro-interactions",
+        "Verify hover, focus, and loading states.",
+    ),
+    (
+        "card_7",
+        "col_done",
+        "Ship marketing page",
+        "Final copy approved and asset pack delivered.",
+    ),
+    (
+        "card_8",
+        "col_done",
+        "Close onboarding sprint",
+        "Document release notes and share internally.",
+    ),
+]
+
 
 def _now_iso() -> str:
     return datetime.now(timezone.utc).isoformat()
@@ -237,6 +288,36 @@ def _seed_default_user_board(conn: sqlite3.Connection) -> None:
                 (column_id, DEFAULT_BOARD_ID, title, position)
                 for position, (column_id, title) in enumerate(DEFAULT_COLUMNS)
             ],
+        )
+
+    row = conn.execute(
+        "SELECT COUNT(*) AS count FROM cards WHERE board_id = ?",
+        (DEFAULT_BOARD_ID,),
+    ).fetchone()
+    if row and row["count"] == 0:
+        cards_by_column: dict[str, list[tuple[str, str, str]]] = {}
+        for card_id, column_id, title, details in DEFAULT_CARDS:
+            cards_by_column.setdefault(column_id, []).append((card_id, title, details))
+
+        rows: list[tuple[str, str, str, str, str, int]] = []
+        for column_id, cards in cards_by_column.items():
+            for position, (card_id, title, details) in enumerate(cards):
+                rows.append(
+                    (
+                        card_id,
+                        DEFAULT_BOARD_ID,
+                        column_id,
+                        title,
+                        details,
+                        position,
+                    )
+                )
+        conn.executemany(
+            """
+            INSERT INTO cards (id, board_id, column_id, title, details, position)
+            VALUES (?, ?, ?, ?, ?, ?)
+            """,
+            rows,
         )
 
 

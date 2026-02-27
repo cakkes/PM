@@ -29,6 +29,7 @@ async def test_get_board_returns_schema_shape(app) -> None:
     assert payload["schema_version"] == "1.0"
     assert payload["user"]["username"] == "user"
     assert len(payload["board"]["columns"]) == 5
+    assert len(payload["board"]["cards"]) == 8
 
 
 @pytest.mark.anyio

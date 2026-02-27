@@ -9,9 +9,11 @@ from fastapi.staticfiles import StaticFiles
 from backend.ai import (
     build_chat_prompt,
     create_openrouter_client,
+    get_anthropic_api_key,
     parse_json_object,
     validate_chat_payload,
 )
+from backend.chat_readiness import ChatReadinessChecker
 from backend.db import (
     get_board_payload,
     initialize_database,
@@ -60,6 +62,27 @@ class BoardsResponse(BaseModel):
     boards: list[BoardSummary]
 
 
+class AIReadinessCheckResponse(BaseModel):
+    name: str
+    ok: bool
+    detail: str
+    resolved_ips: list[str]
+
+
+class AIStatusResponse(BaseModel):
+    chat_ready: bool
+    status: str
+    checks: list[AIReadinessCheckResponse]
+    alternative_methods: list[str]
+
+
+def create_chat_readiness_checker() -> ChatReadinessChecker:
+    return ChatReadinessChecker(
+        openrouter_api_key=os.environ.get("OPENROUTER_API_KEY", ""),
+        anthropic_api_key=get_anthropic_api_key(),
+    )
+
+
 def create_app(db_path: str | None = None) -> FastAPI:
     resolved_db_path = db_path or os.environ.get("PM_DB_PATH", DEFAULT_DB_PATH)
 
@@ -97,9 +120,17 @@ def create_app(db_path: str | None = None) -> FastAPI:
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
 
+    @app.get("/api/ai/status", response_model=AIStatusResponse)
+    async def ai_status() -> AIStatusResponse:
+        report = await create_chat_readiness_checker().check()
+        return AIStatusResponse(**report.to_dict())
+
     @app.post("/api/ai/test", response_model=AITestResponse)
     async def ai_test(request: AITestRequest) -> AITestResponse:
         try:
+            readiness = await create_chat_readiness_checker().check()
+            if not readiness.chat_ready:
+                raise HTTPException(status_code=503, detail=readiness.error_detail())
             result = await create_openrouter_client().chat_text(request.prompt)
             return AITestResponse(model=result.model, response=result.text)
         except ValueError as exc:
@@ -113,6 +144,9 @@ def create_app(db_path: str | None = None) -> FastAPI:
             raise HTTPException(status_code=400, detail="message must not be empty.")
 
         try:
+            readiness = await create_chat_readiness_checker().check()
+            if not readiness.chat_ready:
+                raise HTTPException(status_code=503, detail=readiness.error_detail())
             current_payload = get_board_payload(app.state.db_path, board_id=request.board_id)
             history = [{"role": item.role, "content": item.content} for item in request.history]
             prompt = build_chat_prompt(

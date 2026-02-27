@@ -7,6 +7,21 @@ import pytest
 from backend.ai import AIResult, PRIMARY_MODEL
 
 
+class _NotReadyReport:
+    chat_ready = False
+    status = "chat not ready"
+    checks = []
+    alternative_methods = []
+
+    def error_detail(self) -> str:
+        return "chat not ready: system_dns failed (Temporary failure in name resolution)"
+
+
+class _NotReadyChecker:
+    async def check(self) -> _NotReadyReport:
+        return _NotReadyReport()
+
+
 @pytest.mark.anyio
 async def test_ai_chat_applies_board_update(app, monkeypatch: pytest.MonkeyPatch) -> None:
     async with httpx.AsyncClient(
@@ -90,6 +105,74 @@ async def test_ai_chat_can_create_new_board(app, monkeypatch: pytest.MonkeyPatch
     assert board_after.status_code == 200
     assert board_after.json()["board"]["title"] == "Launch Board"
     assert len(boards_after.json()["boards"]) == 2
+
+
+@pytest.mark.anyio
+async def test_ai_chat_accepts_enveloped_board_update_payload(
+    app, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app),
+        base_url="http://testserver",
+    ) as client:
+        current_payload = (await client.get("/api/board")).json()
+
+    updated_board = copy.deepcopy(current_payload["board"])
+    updated_board["title"] = "Envelope Board"
+
+    class FakeClient:
+        async def chat_text(self, prompt: str) -> AIResult:
+            return AIResult(
+                model=PRIMARY_MODEL,
+                text=json.dumps(
+                    {
+                        "assistant_message": "Updated with envelope shape.",
+                        "board_updates": {
+                            "board": {
+                                "schema_version": current_payload["schema_version"],
+                                "user": current_payload["user"],
+                                "board": updated_board,
+                            }
+                        },
+                    }
+                ),
+            )
+
+    monkeypatch.setattr("backend.main.create_openrouter_client", lambda: FakeClient())
+
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app),
+        base_url="http://testserver",
+    ) as client:
+        response = await client.post(
+            "/api/ai/chat",
+            json={"message": "Rename board title", "history": []},
+        )
+
+    assert response.status_code == 200
+    assert response.json()["board"]["title"] == "Envelope Board"
+
+
+@pytest.mark.anyio
+async def test_ai_chat_returns_503_when_readiness_fails(
+    app, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(
+        "backend.main.create_chat_readiness_checker",
+        lambda: _NotReadyChecker(),
+    )
+
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app),
+        base_url="http://testserver",
+    ) as client:
+        response = await client.post(
+            "/api/ai/chat",
+            json={"message": "Create a board", "history": []},
+        )
+
+    assert response.status_code == 503
+    assert "chat not ready" in response.json()["detail"]
 
 
 @pytest.mark.anyio

@@ -130,6 +130,19 @@ test("chat applies AI board update", async ({ page }) => {
     });
   });
 
+  await page.route("**/api/ai/status", async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({
+        chat_ready: true,
+        status: "chat ready",
+        checks: [],
+        alternative_methods: [],
+      }),
+    });
+  });
+
   await login(page);
   await page.getByPlaceholder("Ask AI to update your board...").fill("Rename Backlog to Ideas.");
   await page.getByRole("button", { name: "Send" }).click();

@@ -6,9 +6,11 @@ import httpx
 
 
 OPENROUTER_URL = "https://openrouter.ai/api/v1/chat/completions"
+ANTHROPIC_URL = "https://api.anthropic.com/v1/messages"
 PRIMARY_MODEL = "openai/gpt-oss-120b:free"
 FALLBACK_MODEL = "openai/gpt-oss-120b"
 MODEL_CANDIDATES = (PRIMARY_MODEL, FALLBACK_MODEL)
+ANTHROPIC_HAIKU_MODEL = "claude-3-5-haiku-latest"
 AI_CHAT_RESPONSE_SCHEMA = {
     "type": "object",
     "additionalProperties": False,
@@ -38,6 +40,17 @@ AI_CHAT_RESPONSE_SCHEMA = {
 class AIResult:
     model: str
     text: str
+
+
+def get_anthropic_api_key() -> str:
+    # Support common misspelling in env files to avoid silent fallback breakage.
+    return os.environ.get("ANTHROPIC_API_KEY", "") or os.environ.get(
+        "ANTRHOPIC_API_KEY", ""
+    )
+
+
+def get_anthropic_model() -> str:
+    return os.environ.get("ANTHROPIC_HAIKU_MODEL", ANTHROPIC_HAIKU_MODEL)
 
 
 class OpenRouterClient:
@@ -92,8 +105,104 @@ class OpenRouterClient:
         return text
 
 
-def create_openrouter_client() -> OpenRouterClient:
-    return OpenRouterClient(api_key=os.environ.get("OPENROUTER_API_KEY", ""))
+class AnthropicClient:
+    def __init__(
+        self,
+        api_key: str,
+        *,
+        model: str = ANTHROPIC_HAIKU_MODEL,
+        base_url: str = ANTHROPIC_URL,
+        timeout_seconds: float = 30.0,
+        transport: httpx.AsyncBaseTransport | None = None,
+    ) -> None:
+        if not api_key:
+            raise ValueError("ANTHROPIC_API_KEY is not configured.")
+        self._api_key = api_key
+        self._model = model
+        self._base_url = base_url
+        self._timeout_seconds = timeout_seconds
+        self._transport = transport
+
+    async def chat_text(self, prompt: str) -> AIResult:
+        if not prompt.strip():
+            raise ValueError("Prompt must not be empty.")
+
+        payload = {
+            "model": self._model,
+            "max_tokens": 1200,
+            "messages": [{"role": "user", "content": prompt}],
+        }
+        headers = {
+            "x-api-key": self._api_key,
+            "anthropic-version": "2023-06-01",
+            "content-type": "application/json",
+        }
+        async with httpx.AsyncClient(
+            timeout=self._timeout_seconds,
+            transport=self._transport,
+        ) as client:
+            response = await client.post(self._base_url, json=payload, headers=headers)
+        response.raise_for_status()
+        data = response.json()
+        text = _extract_anthropic_text(data)
+        if not text:
+            raise RuntimeError("Anthropic returned an empty completion.")
+        return AIResult(model=f"anthropic/{self._model}", text=text)
+
+
+class ResilientAIClient:
+    def __init__(
+        self,
+        openrouter_client: OpenRouterClient | None = None,
+        anthropic_client: AnthropicClient | None = None,
+    ) -> None:
+        self._openrouter_client = openrouter_client
+        self._anthropic_client = anthropic_client
+        if self._openrouter_client is None and self._anthropic_client is None:
+            raise ValueError("No AI providers are configured.")
+
+    async def chat_text(self, prompt: str) -> AIResult:
+        if not prompt.strip():
+            raise ValueError("Prompt must not be empty.")
+
+        openrouter_error = "OpenRouter is not configured."
+        if self._openrouter_client is not None:
+            try:
+                return await self._openrouter_client.chat_text(prompt)
+            except Exception as exc:
+                openrouter_error = str(exc)
+
+        if self._anthropic_client is None:
+            raise RuntimeError(
+                "OpenRouter request failed and Anthropic fallback is not configured: "
+                f"{openrouter_error}"
+            )
+
+        try:
+            return await self._anthropic_client.chat_text(prompt)
+        except Exception as exc:
+            raise RuntimeError(
+                "OpenRouter request failed and Anthropic fallback failed. "
+                f"OpenRouter: {openrouter_error}. Anthropic: {exc}"
+            ) from exc
+
+
+def create_openrouter_client() -> ResilientAIClient:
+    openrouter_key = os.environ.get("OPENROUTER_API_KEY", "")
+    openrouter_client: OpenRouterClient | None = None
+    if openrouter_key:
+        openrouter_client = OpenRouterClient(api_key=openrouter_key)
+    anthropic_key = get_anthropic_api_key()
+    anthropic_client: AnthropicClient | None = None
+    if anthropic_key:
+        anthropic_client = AnthropicClient(
+            api_key=anthropic_key,
+            model=get_anthropic_model(),
+        )
+    return ResilientAIClient(
+        openrouter_client=openrouter_client,
+        anthropic_client=anthropic_client,
+    )
 
 
 def build_chat_prompt(
@@ -118,6 +227,8 @@ def build_chat_prompt(
         "Return ONLY valid JSON with no markdown fences.\n"
         "If no board change is needed, set board_updates to null.\n"
         "If a change is needed, set board_updates.board to the FULL updated board object.\n"
+        "board_updates.board MUST contain exactly these keys: id, title, columns, cards.\n"
+        "Do not wrap board_updates.board inside schema_version/user/board.\n"
         "Do not change user identity fields."
     )
 
@@ -173,7 +284,28 @@ def validate_chat_payload(data: dict) -> tuple[str, dict | None]:
     board = board_updates.get("board")
     if not isinstance(board, dict):
         raise ValueError("board_updates.board must be an object.")
+    board = _normalize_board_update(board)
     return assistant_message.strip(), board
+
+
+def _normalize_board_update(board: dict) -> dict:
+    required_board_keys = {"id", "title", "columns", "cards"}
+
+    # Some model responses return the full payload envelope.
+    nested_board = board.get("board")
+    if isinstance(nested_board, dict) and required_board_keys.issubset(nested_board.keys()):
+        board = nested_board
+
+    # Keep only canonical board keys if model included extra metadata.
+    if required_board_keys.issubset(board.keys()):
+        return {
+            "id": board["id"],
+            "title": board["title"],
+            "columns": board["columns"],
+            "cards": board["cards"],
+        }
+
+    return board
 
 
 def _extract_text(data: dict) -> str:
@@ -195,3 +327,19 @@ def _extract_text(data: dict) -> str:
                     text_parts.append(text_value)
         return "".join(text_parts).strip()
     return ""
+
+
+def _extract_anthropic_text(data: dict) -> str:
+    content = data.get("content")
+    if not isinstance(content, list):
+        return ""
+    parts: list[str] = []
+    for item in content:
+        if not isinstance(item, dict):
+            continue
+        if item.get("type") != "text":
+            continue
+        text = item.get("text")
+        if isinstance(text, str):
+            parts.append(text)
+    return "".join(parts).strip()
