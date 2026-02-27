@@ -14,6 +14,31 @@ Stop the container:
 - macOS: `./scripts/stop-mac.sh`
 - Windows (PowerShell): `.\scripts\stop-windows.ps1`
 
+## Credentials
+
+- Username: `user`
+- Password: `password`
+
+## API Quick Checks
+
+Health check:
+
+```bash
+curl -sS http://127.0.0.1:8000/api/health
+```
+
+List boards:
+
+```bash
+curl -sS http://127.0.0.1:8000/api/boards
+```
+
+Read default board:
+
+```bash
+curl -sS http://127.0.0.1:8000/api/board
+```
+
 ## Playwright E2E
 
 If your environment cannot open a local dev port (for example restricted sandboxes), run tests against an already-running app:
@@ -23,9 +48,33 @@ If your environment cannot open a local dev port (for example restricted sandbox
 
 If you do not set `PLAYWRIGHT_BASE_URL`, Playwright starts Next dev on `127.0.0.1:3000` as before.
 
-## AI Connectivity Smoke Check
+## AI Provider Configuration
 
-With container running and `OPENROUTER_API_KEY` in `.env`:
+Set at least one AI provider key in `.env`:
+
+- `OPENROUTER_API_KEY=...`
+- `ANTHROPIC_API_KEY=...` (the app also accepts `ANTRHOPIC_API_KEY` for compatibility)
+
+Provider behavior:
+
+- OpenRouter is used first.
+- If OpenRouter fails, the backend automatically falls back to Anthropic Haiku (`claude-3-5-haiku-latest`, or `ANTHROPIC_HAIKU_MODEL` override).
+- Chat UI displays which provider returned the response.
+
+## AI Readiness and Connectivity
+
+Check readiness (DNS + provider reachability):
+
+```bash
+curl -sS http://127.0.0.1:8000/api/ai/status
+```
+
+Expected success signal:
+
+- `"chat_ready": true`
+- `"status": "chat ready"`
+
+Smoke test AI call:
 
 ```bash
 curl -sS -X POST http://127.0.0.1:8000/api/ai/test \
@@ -33,7 +82,7 @@ curl -sS -X POST http://127.0.0.1:8000/api/ai/test \
   -d '{"prompt":"2+2"}'
 ```
 
-Expected: JSON containing a non-empty `response` and the selected `model`.
+Expected: JSON containing a non-empty `response` and selected `model` (`openai/...` or `anthropic/...`).
 
 Run optional live backend test:
 
@@ -42,15 +91,16 @@ set -a; source .env; set +a
 RUN_OPENROUTER_INTEGRATION=1 .venv/bin/pytest -q backend/tests/test_ai.py -k live
 ```
 
-Test structured AI chat (optional board update):
+Test structured AI chat (board update):
 
 ```bash
 curl -sS -X POST http://127.0.0.1:8000/api/ai/chat \
   -H 'content-type: application/json' \
   -d '{
-    "message": "Rename the Backlog column to Ideas.",
+    "message": "Rename the Backlog column to Ideas",
     "history": [
       {"role":"user","content":"Keep the board simple."}
-    ]
+    ],
+    "board_id": "board_user_1"
   }'
 ```

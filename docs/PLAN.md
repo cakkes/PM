@@ -1,5 +1,15 @@
 # High Level Project Plan
 
+## Current Status (2026-02-27)
+
+- Core MVP is implemented and running with FastAPI + Next.js in Docker.
+- Authentication gate is implemented with demo credentials (`user` / `password`).
+- Kanban board supports rename, add/edit/delete cards, drag-and-drop, and persistence.
+- Data layer supports multiple boards per user with migration from legacy single-board schema.
+- AI chat is implemented end-to-end with structured board updates.
+- AI provider failover is implemented: OpenRouter first, Anthropic Haiku fallback.
+- AI readiness checks are implemented with DNS and provider reachability diagnostics.
+
 ## Part 1: Plan (this document)
 
 Checklist
@@ -104,7 +114,7 @@ Checklist
 - [x] Ensure drag-and-drop and edits persist via API.
 
 Tests
-- [ ] Frontend integration tests with `Playwright` for create/edit/move cards.
+- [x] Frontend integration tests with `Playwright` for create/edit/move cards.
 - [ ] Backend API contract tests with the frontend.
 
 Success Criteria
@@ -154,3 +164,33 @@ Tests
 Success Criteria
 - Chat UI works end-to-end.
 - Kanban updates apply and render without a refresh.
+
+## Part 11: Multi-Board Support
+
+Checklist
+- [x] Remove single-board DB constraint and support multiple boards per user.
+- [x] Add board list endpoint and board selection in frontend.
+- [x] Allow AI chat updates to create a new board by board id.
+
+Tests
+- [x] Backend tests for creating/listing/selecting boards.
+- [x] Backend tests for AI-created board updates.
+
+Success Criteria
+- Users can switch between boards.
+- New boards can be created via API/AI updates.
+
+## Part 12: AI Reliability and Provider Failover
+
+Checklist
+- [x] Add AI readiness endpoint with DNS/provider diagnostics.
+- [x] Add automatic fallback from OpenRouter to Anthropic Haiku.
+- [x] Show chat readiness and active provider in UI.
+
+Tests
+- [x] Backend tests for readiness checks and fallback behavior.
+- [x] Frontend tests for readiness state and provider label rendering.
+
+Success Criteria
+- Chat sends only when readiness passes.
+- Provider fallback works automatically and is visible in UI.

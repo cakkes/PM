@@ -1,6 +1,6 @@
 # SQLite Data Model (MVP)
 
-This app stores one board per user for MVP, while keeping table structure ready for multiple users.
+This app stores multiple boards per user and persists all Kanban state in SQLite.
 
 ## JSON Schema Source
 
@@ -16,28 +16,30 @@ This app stores one board per user for MVP, while keeping table structure ready 
 
 2. `boards`
    - `id TEXT PRIMARY KEY`
-   - `user_id TEXT NOT NULL UNIQUE REFERENCES users(id) ON DELETE CASCADE`
+   - `user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE`
    - `title TEXT NOT NULL`
    - `created_at TEXT NOT NULL`
    - `updated_at TEXT NOT NULL`
-   - `UNIQUE(user_id)` enforces one board per user.
 
 3. `columns`
-   - `id TEXT PRIMARY KEY`
+   - `id TEXT NOT NULL`
    - `board_id TEXT NOT NULL REFERENCES boards(id) ON DELETE CASCADE`
    - `title TEXT NOT NULL`
    - `position INTEGER NOT NULL`
+   - `PRIMARY KEY (board_id, id)` makes column ids board-scoped.
    - `UNIQUE(board_id, position)` keeps one ordered slot per column.
    - MVP target: exactly 5 columns per board, validated at API layer.
 
 4. `cards`
-   - `id TEXT PRIMARY KEY`
+   - `id TEXT NOT NULL`
    - `board_id TEXT NOT NULL REFERENCES boards(id) ON DELETE CASCADE`
-   - `column_id TEXT NOT NULL REFERENCES columns(id) ON DELETE CASCADE`
+   - `column_id TEXT NOT NULL`
    - `title TEXT NOT NULL`
    - `details TEXT NOT NULL`
    - `position INTEGER NOT NULL`
-   - `UNIQUE(column_id, position)` keeps order within each column.
+   - `PRIMARY KEY (board_id, id)` makes card ids board-scoped.
+   - `FOREIGN KEY (board_id, column_id) REFERENCES columns(board_id, id) ON DELETE CASCADE`
+   - `UNIQUE(board_id, column_id, position)` keeps order within each column.
 
 ## Mapping Rules
 
@@ -48,5 +50,7 @@ This app stores one board per user for MVP, while keeping table structure ready 
 
 ## Notes
 
-- SQLite file location will be under backend runtime storage (to be finalized in Part 6).
+- SQLite file location defaults to `backend/data/pm.db` (or `PM_DB_PATH` when set).
 - Schema versioning is carried by `schema_version` in API payloads (`1.0` for MVP).
+- Seed data includes one user (`user`), one default board, 5 columns, and 8 starter cards.
+- Legacy single-board databases are auto-migrated to multi-board schema at startup.
